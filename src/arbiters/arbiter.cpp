@@ -34,6 +34,7 @@
 #include "arbiter.hpp"
 #include "roundrobin_arb.hpp"
 #include "matrix_arb.hpp"
+#include "fixed_arb.hpp"
 #include "tree_arb.hpp"
 
 #include <limits>
@@ -96,6 +97,8 @@ Arbiter *Arbiter::NewArbiter( Module *parent, const string& name,
     a = new RoundRobinArbiter( parent, name, size );
   } else if(arb_type == "matrix") {
     a = new MatrixArbiter( parent, name, size );
+  } else if(arb_type == "fixed_prio") {
+    a = new FixedArbiter( parent, name, size );
   } else if(arb_type.substr(0, 5) == "tree(") {
     size_t left = 4;
     size_t middle = arb_type.find_first_of(',');

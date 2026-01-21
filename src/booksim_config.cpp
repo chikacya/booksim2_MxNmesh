@@ -220,6 +220,9 @@ BookSimConfig::BookSimConfig( )
   _int_map["write_reply_size"]   = 1;
   AddStrField("write_reply_size", ""); // workaraound to allow for vector specification
 
+  // File containing list of master nodes
+  AddStrField("master_file", "");
+  AddStrField("slave_file", "");
   //==== Simulation parameters ==========================
 
   // types:
@@ -314,6 +317,7 @@ BookSimConfig::BookSimConfig( )
 
   //==================Network file===========================
   AddStrField("network_file","");
+  _int_map["anynet_x"] = 1; // Width of the AnyNet grid for DOR routing
 }
 
 

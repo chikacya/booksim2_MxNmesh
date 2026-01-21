@@ -289,6 +289,25 @@ TrafficManager::TrafficManager( const Configuration &config, const vector<Networ
 
     _hold_switch_for_packet = config.GetInt("hold_switch_for_packet");
 
+    // Parse master_file
+    string master_file = config.GetStr("master_file");
+    _is_master.resize(_nodes, false);
+    if(master_file.empty()) {
+        for(int i = 0; i < _nodes; ++i) _is_master[i] = true;
+    } else {
+        _LoadMasterList(master_file);
+    }
+
+    // Parse slave_file
+    string slave_file = config.GetStr("slave_file");
+    _slaves.clear();
+    if(!slave_file.empty()) {
+        _LoadSlaveList(slave_file);
+    }
+
+
+
+
     // ============ Simulation parameters ============ 
 
     _total_sims = config.GetInt( "sim_count" );
@@ -497,6 +516,33 @@ TrafficManager::TrafficManager( const Configuration &config, const vector<Networ
     _overall_min_accepted.resize(_classes, 0.0);
     _overall_avg_accepted.resize(_classes, 0.0);
     _overall_max_accepted.resize(_classes, 0.0);
+    _sent_req_flits.resize(_classes);
+    _sent_reply_flits.resize(_classes);
+    _accepted_req_flits.resize(_classes);
+    _accepted_reply_flits.resize(_classes);
+
+    _overall_min_master_sent.resize(_classes, 0.0);
+    _overall_avg_master_sent.resize(_classes, 0.0);
+    _overall_max_master_sent.resize(_classes, 0.0);
+    _overall_min_master_accepted.resize(_classes, 0.0);
+    _overall_avg_master_accepted.resize(_classes, 0.0);
+    _overall_max_master_accepted.resize(_classes, 0.0);
+
+    _overall_min_master_sent_req.resize(_classes, 0.0);
+    _overall_avg_master_sent_req.resize(_classes, 0.0);
+    _overall_max_master_sent_req.resize(_classes, 0.0);
+    _overall_min_master_accepted_req.resize(_classes, 0.0);
+    _overall_avg_master_accepted_req.resize(_classes, 0.0);
+    _overall_max_master_accepted_req.resize(_classes, 0.0);
+
+    _overall_min_master_sent_reply.resize(_classes, 0.0);
+    _overall_avg_master_sent_reply.resize(_classes, 0.0);
+    _overall_max_master_sent_reply.resize(_classes, 0.0);
+    _overall_min_master_accepted_reply.resize(_classes, 0.0);
+    _overall_avg_master_accepted_reply.resize(_classes, 0.0);
+    _overall_max_master_accepted_reply.resize(_classes, 0.0);
+
+
 
 #ifdef TRACK_STALLS
     _buffer_busy_stalls.resize(_classes);
@@ -549,6 +595,10 @@ TrafficManager::TrafficManager( const Configuration &config, const vector<Networ
         _accepted_packets[c].resize(_nodes, 0);
         _sent_flits[c].resize(_nodes, 0);
         _accepted_flits[c].resize(_nodes, 0);
+        _sent_req_flits[c].resize(_nodes, 0);
+        _sent_reply_flits[c].resize(_nodes, 0);
+        _accepted_req_flits[c].resize(_nodes, 0);
+        _accepted_reply_flits[c].resize(_nodes, 0);
 
 #ifdef TRACK_STALLS
         _buffer_busy_stalls[c].resize(_subnets*_routers, 0);
@@ -764,8 +814,8 @@ int TrafficManager::_IssuePacket( int source, int cl )
         } else {
       
             //produce a packet
-            if(_injection_process[cl]->test(source)) {
-	
+            //if(_injection_process[cl]->test(source)) {
+            if(_is_master[source] && _injection_process[cl]->test(source)) {	
                 //coin toss to determine request type.
                 result = (RandomFloat() < _write_fraction[cl]) ? 2 : 1;
 	
@@ -773,8 +823,13 @@ int TrafficManager::_IssuePacket( int source, int cl )
             }
         }
     } else { //normal mode
-        result = _injection_process[cl]->test(source) ? 1 : 0;
-        _requestsOutstanding[source]++;
+        //result = _injection_process[cl]->test(source) ? 1 : 0;
+        //_requestsOutstanding[source]++;
+        if(_is_master[source]) {
+            result = _injection_process[cl]->test(source) ? 1 : 0;
+            _requestsOutstanding[source]++;  
+        }      
+        
     } 
     if(result != 0) {
         _packet_seq_no[source]++;
@@ -791,7 +846,19 @@ void TrafficManager::_GeneratePacket( int source, int stype,
     int size = _GetNextPacketSize(cl); //input size 
     int pid = _cur_pid++;
     assert(_cur_pid);
+    // ingnore traffic pattern destination for read/write
     int packet_destination = _traffic_pattern[cl]->dest(source);
+
+    if(!_slaves.empty()) {
+        // remap destination if needed
+        packet_destination = _slaves[RandomInt(_slaves.size()-1)];
+        //while(packet_destination == source && _slaves.size() > 1) {
+        //    packet_destination = _slaves[RandomInt(_slaves.size() - 1)];
+        //}
+    }
+
+
+
     bool record = false;
     bool watch = gWatchOut && (_packets_to_watch.count(pid) > 0);
     if(_use_read_write[cl]){
@@ -982,6 +1049,10 @@ void TrafficManager::_Step( )
                     if(f->tail) {
                         ++_accepted_packets[f->cl][n];
                     }
+                    if(f->type == Flit::READ_REQUEST || f->type == Flit::WRITE_REQUEST)
+                        ++_accepted_req_flits[f->cl][n];
+                    else if(f->type == Flit::READ_REPLY || f->type == Flit::WRITE_REPLY)
+                        ++_accepted_reply_flits[f->cl][n];
                 }
             }
 
@@ -1224,6 +1295,10 @@ void TrafficManager::_Step( )
                     if(f->head) {
                         ++_sent_packets[c][n];
                     }
+                    if(f->type == Flit::READ_REQUEST || f->type == Flit::WRITE_REQUEST)
+                        ++_sent_req_flits[c][n];
+                    else if(f->type == Flit::READ_REPLY || f->type == Flit::WRITE_REPLY)
+                        ++_sent_reply_flits[c][n];
                 }
 	
 #ifdef TRACK_FLOWS
@@ -1317,6 +1392,10 @@ void TrafficManager::_ClearStats( )
         _accepted_packets[c].assign(_nodes, 0);
         _sent_flits[c].assign(_nodes, 0);
         _accepted_flits[c].assign(_nodes, 0);
+        _sent_req_flits[c].assign(_nodes, 0);
+        _sent_reply_flits[c].assign(_nodes, 0);
+        _accepted_req_flits[c].assign(_nodes, 0);
+        _accepted_reply_flits[c].assign(_nodes, 0);
 
 #ifdef TRACK_STALLS
         _buffer_busy_stalls[c].assign(_subnets*_routers, 0);
@@ -1755,6 +1834,87 @@ void TrafficManager::_UpdateOverallStats() {
         _overall_avg_accepted_packets[c] += rate_avg;
         _overall_max_accepted_packets[c] += rate_max;
 
+        vector<int> master_sent_flits;
+        vector<int> master_accepted_flits;
+        vector<int> master_sent_req_flits;
+        vector<int> master_sent_reply_flits;
+        vector<int> master_accepted_req_flits;
+        vector<int> master_accepted_reply_flits;
+
+        for (int n = 0; n < _nodes; ++n) {
+            if (_is_master[n]) {
+                master_sent_flits.push_back(_sent_flits[c][n]);
+                master_accepted_flits.push_back(_accepted_flits[c][n]);
+                master_sent_req_flits.push_back(_sent_req_flits[c][n]);
+                master_sent_reply_flits.push_back(_sent_reply_flits[c][n]);
+                master_accepted_req_flits.push_back(_accepted_req_flits[c][n]);
+                master_accepted_reply_flits.push_back(_accepted_reply_flits[c][n]); 
+            }
+        }
+
+        if(!master_sent_flits.empty()) {
+            _ComputeStats( master_sent_flits, &count_sum, &count_min, &count_max );
+            rate_min = (double)count_min / time_delta;
+            rate_sum = (double)count_sum / time_delta;
+            rate_max = (double)count_max / time_delta;
+            rate_avg = rate_sum / (double)master_sent_flits.size();
+            _overall_min_master_sent[c] += rate_min;
+            _overall_avg_master_sent[c] += rate_avg;
+            _overall_max_master_sent[c] += rate_max;
+        }
+
+        if(!master_accepted_flits.empty()) {
+            _ComputeStats( master_accepted_flits, &count_sum, &count_min, &count_max );
+            rate_min = (double)count_min / time_delta;
+            rate_sum = (double)count_sum / time_delta;
+            rate_max = (double)count_max / time_delta;
+            rate_avg = rate_sum / (double)master_accepted_flits.size();
+            _overall_min_master_accepted[c] += rate_min;
+            _overall_avg_master_accepted[c] += rate_avg;
+            _overall_max_master_accepted[c] += rate_max;
+        }
+
+        if(!master_sent_req_flits.empty()) {
+            _ComputeStats( master_sent_req_flits, &count_sum, &count_min, &count_max );
+            rate_min = (double)count_min / time_delta;
+            rate_sum = (double)count_sum / time_delta;
+            rate_max = (double)count_max / time_delta;
+            rate_avg = rate_sum / (double)master_sent_req_flits.size();
+            _overall_min_master_sent_req[c] += rate_min; 
+            _overall_avg_master_sent_req[c] += rate_avg;
+            _overall_max_master_sent_req[c] += rate_max;
+        }
+        if(!master_accepted_req_flits.empty()) {
+            _ComputeStats( master_accepted_req_flits, &count_sum, &count_min, &count_max );
+            rate_min = (double)count_min / time_delta;
+            rate_sum = (double)count_sum / time_delta;
+            rate_max = (double)count_max / time_delta;
+            rate_avg = rate_sum / (double)master_accepted_req_flits.size();
+            _overall_min_master_accepted_req[c] += rate_min;
+            _overall_avg_master_accepted_req[c] += rate_avg;
+            _overall_max_master_accepted_req[c] += rate_max;
+        }
+        if(!master_sent_reply_flits.empty()) {
+            _ComputeStats( master_sent_reply_flits, &count_sum, &count_min, &count_max );
+            rate_min = (double)count_min / time_delta;
+            rate_sum = (double)count_sum / time_delta;
+            rate_max = (double)count_max / time_delta;
+            rate_avg = rate_sum / (double)master_sent_reply_flits.size();
+            _overall_min_master_sent_reply[c] += rate_min; 
+            _overall_avg_master_sent_reply[c] += rate_avg;
+            _overall_max_master_sent_reply[c] += rate_max;
+        }
+        if(!master_accepted_reply_flits.empty()) {
+            _ComputeStats( master_accepted_reply_flits, &count_sum, &count_min, &count_max );
+            rate_min = (double)count_min / time_delta;
+            rate_sum = (double)count_sum / time_delta;
+            rate_max = (double)count_max / time_delta;
+            rate_avg = rate_sum / (double)master_accepted_reply_flits.size();
+            _overall_min_master_accepted_reply[c] += rate_min; 
+            _overall_avg_master_accepted_reply[c] += rate_avg;
+            _overall_max_master_accepted_reply[c] += rate_max;
+        }
+
 #ifdef TRACK_STALLS
         _ComputeStats(_buffer_busy_stalls[c], &count_sum);
         rate_sum = (double)count_sum / time_delta;
@@ -2046,6 +2206,35 @@ void TrafficManager::DisplayStats(ostream & os) const {
              << " (at node " << min_pos << ")" << endl
              << "\tmaximum = " << rate_max
              << " (at node " << max_pos << ")" << endl;
+
+        int master_count = 0;
+        double master_sent_flits_sum = 0.0;
+        double master_accepted_flits_sum = 0.0;
+        double master_sent_req_sum = 0.0;
+        double master_sent_reply_sum = 0.0;
+        double master_accepted_req_sum = 0.0;
+        double master_accepted_reply_sum = 0.0;
+
+        for (int n = 0; n < _nodes; ++n) {
+            if (_is_master[n]) {
+                master_count++;
+                master_sent_flits_sum += (double)_sent_flits[c][n];
+                master_accepted_flits_sum += (double)_accepted_flits[c][n];
+                master_sent_req_sum += (double)_sent_req_flits[c][n];
+                master_sent_reply_sum += (double)_sent_reply_flits[c][n];
+                master_accepted_req_sum += (double)_accepted_req_flits[c][n];
+                master_accepted_reply_sum += (double)_accepted_reply_flits[c][n];
+            }
+        }
+        if (master_count > 0) {
+            cout << "Master Injected flit rate average = " << (master_sent_flits_sum / time_delta) / (double)master_count << endl;
+            cout << "\t(Requests: " << (master_sent_req_sum / time_delta) / (double)master_count 
+                 << ", Replies: " << (master_sent_reply_sum / time_delta) / (double)master_count << ")" << endl;
+
+            cout << "Master Accepted flit rate average = " << (master_accepted_flits_sum / time_delta) / (double)master_count << endl;
+            cout << "\t(Requests: " << (master_accepted_req_sum / time_delta) / (double)master_count 
+                 << ", Replies: " << (master_accepted_reply_sum / time_delta) / (double)master_count << ")" << endl;
+        }
     
         cout << "Injected packet length average = " << (double)sent_flits / (double)sent_packets << endl
              << "Accepted packet length average = " << (double)accepted_flits / (double)accepted_packets << endl;
@@ -2146,6 +2335,50 @@ void TrafficManager::DisplayOverallStats( ostream & os ) const {
            << " (" << _total_sims << " samples)" << endl;
         os << "\tmaximum = " << _overall_max_accepted[c] / (double)_total_sims
            << " (" << _total_sims << " samples)" << endl;
+
+        os << "Master Injected flit rate average = " << _overall_avg_master_sent[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tminimum = " << _overall_min_master_sent[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tmaximum = " << _overall_max_master_sent[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+
+        os << "Master Accepted flit rate average = " << _overall_avg_master_accepted[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tminimum = " << _overall_min_master_accepted[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tmaximum = " << _overall_max_master_accepted[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+
+        os << "Master Injected Request flit rate average = " << _overall_avg_master_sent_req[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tminimum = " << _overall_min_master_sent_req[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tmaximum = " << _overall_max_master_sent_req[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+
+        os << "Master Accepted Reply flit rate average = " << _overall_avg_master_accepted_reply[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tminimum = " << _overall_min_master_accepted_reply[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tmaximum = " << _overall_max_master_accepted_reply[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+
+        os << "Master Injected Reply flit rate average = " << _overall_avg_master_sent_reply[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tminimum = " << _overall_min_master_sent_reply[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tmaximum = " << _overall_max_master_sent_reply[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+
+        os << "Master Accepted Request flit rate average = " << _overall_avg_master_accepted_req[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tminimum = " << _overall_min_master_accepted_req[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+        os << "\tmaximum = " << _overall_max_master_accepted_req[c] / (double)_total_sims
+           << " (" << _total_sims << " samples)" << endl;
+
+
     
         os << "Injected packet size average = " << _overall_avg_sent[c] / _overall_avg_sent_packets[c]
            << " (" << _total_sims << " samples)" << endl;
@@ -2246,6 +2479,43 @@ void TrafficManager::_LoadWatchList(const string & filename){
         Error("Unable to open flit watch file: " + filename);
     }
 }
+
+void TrafficManager::_LoadMasterList(const string & filename) {
+    ifstream master_list;
+    master_list.open(filename.c_str());
+    if(!master_list.is_open()) {
+        Error("Unable to open master list file: " + filename);
+    }
+    while(!master_list.eof()) {
+        string line;
+        getline(master_list, line);
+        if(line != "") {
+            int node = atoi(line.c_str());
+            if(node >= 0 && node < _nodes) {
+                _is_master[node] = true;
+            }
+        }
+    }
+}
+
+void TrafficManager::_LoadSlaveList(const string & filename) {
+    ifstream slave_list;
+    slave_list.open(filename.c_str());
+    if(!slave_list.is_open()) {
+        Error("Unable to open slave list file: " + filename);
+    }
+    while(!slave_list.eof()) {
+        string line;
+        getline(slave_list, line);
+        if(line != "") {
+            int node = atoi(line.c_str());
+            if(node >= 0 && node < _nodes) {
+                _slaves.push_back(node);
+            }
+        }
+    }
+}
+
 
 int TrafficManager::_GetNextPacketSize(int cl) const
 {

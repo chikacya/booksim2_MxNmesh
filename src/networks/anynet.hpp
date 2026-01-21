@@ -66,4 +66,6 @@ public:
 
 void min_anynet( const Router *r, const Flit *f, int in_channel, 
 		      OutputSet *outputs, bool inject );
+void dor_anynet( const Router *r, const Flit *f, int in_channel, 
+		      OutputSet *outputs, bool inject );
 #endif

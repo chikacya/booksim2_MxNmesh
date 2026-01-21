@@ -1,0 +1,95 @@
+master_file = ./examples/anynet/master_nodes.list;
+
+// Topology
+
+topology = anynet;
+subnets = 4;
+
+
+// Routing
+routing_function = dor;
+network_file = ./examples/anynet/mesh3x5_file;
+anynet_x = 5; // Width of the AnyNet grid for DOR routing
+
+// Flow control
+num_vcs     = 1;
+vc_buf_size = 16;
+wait_for_tail_credit = 0;
+
+// Router architecture
+
+
+credit_delay   = 2; // The real credit delay calculation requires the line delay(1)
+routing_delay  = 0;
+vc_alloc_delay = 1; // VC allocation evaluate and update in same cycle
+sw_alloc_delay = 1;
+
+input_speedup     = 1;
+output_speedup    = 1;
+internal_speedup  = 1.0;
+
+speculative = 0;
+
+// Allocators
+vc_allocator = separable_input_first;
+sw_allocator = separable_input_first;
+alloc_iters  = 1;
+arb_type = fixed_prio; //round_robin, matrix, fixed_prio, tree(k,p)
+
+
+// Traffic
+traffic = uniform;
+packet_size = 1;
+
+injection_rate = 0.24;
+
+max_outstanding_requests = 0; // 0 = unlimited
+
+use_read_write = 1;
+write_fraction = 1.0;
+// If subnet mode is not used, 
+// configure the parameters to specify which VCs the request can be assigned to
+// read_request_begin_vc = 1;
+// read_request_end_vc = 1;
+// write_request_begin_vc = 0;
+// write_request_end_vc = 0;
+// read_reply_begin_vc = 3;
+// read_reply_end_vc = 3;
+// write_reply_begin_vc = 2;
+// write_reply_end_vc = 2;
+
+read_request_begin_vc = 0;
+read_request_end_vc = 0;
+write_request_begin_vc = 0;
+write_request_end_vc = 0;
+read_reply_begin_vc = 0;
+read_reply_end_vc = 0;
+write_reply_begin_vc = 0;
+write_reply_end_vc = 0;
+
+read_request_subnet  = 1;
+read_reply_subnet    = 3;
+write_request_subnet = 0;
+write_reply_subnet   = 2;
+
+read_request_size = 1;
+write_request_size = 4;
+read_reply_size = 4; // n flits, 256B per flits, 1k interleave, max length 4
+write_reply_size = 0;
+
+// Simulation
+sim_type = throughput; // latency or throughput
+warmup_periods = 3;
+sample_period = 2000;
+max_samples = 20;
+latency_thres = 500.0;
+sim_count = 1;
+include_queuing = 1; // include source queuing latency
+
+
+
+// Print
+// print_activity = 0;
+// print_csv_results = 0;
+// viewer_trace = 0;
+// watch_file = "";

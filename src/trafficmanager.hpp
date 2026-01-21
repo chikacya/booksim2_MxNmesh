@@ -136,7 +136,8 @@ protected:
   vector<int> _packet_seq_no;
   vector<list<PacketReplyInfo*> > _repliesPending;
   vector<int> _requestsOutstanding;
-
+  vector<bool> _is_master;
+  vector<int> _slaves;
   // ============ Statistics ============
 
   vector<Stats *> _plat_stats;     
@@ -182,6 +183,30 @@ protected:
   vector<double> _overall_min_accepted;
   vector<double> _overall_avg_accepted;
   vector<double> _overall_max_accepted;
+  vector<vector<int> > _sent_req_flits;
+  vector<vector<int> > _sent_reply_flits;
+  vector<vector<int> > _accepted_req_flits;
+  vector<vector<int> > _accepted_reply_flits;
+
+  vector<double> _overall_min_master_sent;
+  vector<double> _overall_avg_master_sent;
+  vector<double> _overall_max_master_sent;
+  vector<double> _overall_min_master_accepted;
+  vector<double> _overall_avg_master_accepted;
+  vector<double> _overall_max_master_accepted;
+
+  vector<double> _overall_min_master_sent_req;
+  vector<double> _overall_avg_master_sent_req;
+  vector<double> _overall_max_master_sent_req;
+  vector<double> _overall_min_master_accepted_req;
+  vector<double> _overall_avg_master_accepted_req;
+  vector<double> _overall_max_master_accepted_req; 
+  vector<double> _overall_min_master_sent_reply;
+  vector<double> _overall_avg_master_sent_reply;
+  vector<double> _overall_max_master_sent_reply;
+  vector<double> _overall_min_master_accepted_reply;
+  vector<double> _overall_avg_master_accepted_reply;
+  vector<double> _overall_max_master_accepted_reply; 
 
 #ifdef TRACK_STALLS
   vector<vector<int> > _buffer_busy_stalls;
@@ -281,7 +306,9 @@ protected:
   void _DisplayRemaining( ostream & os = cout ) const;
   
   void _LoadWatchList(const string & filename);
-
+  void _LoadMasterList(const string & filename);
+  void _LoadSlaveList(const string & filename);
+  
   virtual void _UpdateOverallStats();
 
   virtual string _OverallStatsCSV(int c = 0) const;
